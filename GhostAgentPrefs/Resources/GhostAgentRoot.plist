@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>基础开关</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.axs.ghostagent</string>
+			<key>key</key>
+			<string>enabled</string>
+			<key>label</key>
+			<string>启用 AI 悬浮球</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>大模型接口配置（兼容 DeepSeek / OpenAI）</string>
+			<key>footerText</key>
+			<string>DeepSeek 推荐使用支持视觉的 deepseek-flash 模型。密钥仅保存在本机，请勿上传到公开仓库。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>https://api.deepseek.com</string>
+			<key>defaults</key>
+			<string>com.axs.ghostagent</string>
+			<key>key</key>
+			<string>apiBaseURL</string>
+			<key>label</key>
+			<string>Base URL</string>
+			<key>noAutoCorrect</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSecureEditTextCell</string>
+			<key>default</key>
+			<string></string>
+			<key>defaults</key>
+			<string>com.axs.ghostagent</string>
+			<key>key</key>
+			<string>apiKey</string>
+			<key>label</key>
+			<string>API Key</string>
+			<key>noAutoCorrect</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>deepseek-flash</string>
+			<key>defaults</key>
+			<string>com.axs.ghostagent</string>
+			<key>key</key>
+			<string>model</string>
+			<key>label</key>
+			<string>模型名称</string>
+			<key>noAutoCorrect</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>运行控制</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>15</string>
+			<key>defaults</key>
+			<string>com.axs.ghostagent</string>
+			<key>isNumeric</key>
+			<true/>
+			<key>key</key>
+			<string>maxSteps</string>
+			<key>label</key>
+			<string>最大步数上限</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>1.2</string>
+			<key>defaults</key>
+			<string>com.axs.ghostagent</string>
+			<key>isNumeric</key>
+			<true/>
+			<key>key</key>
+			<string>stepDelay</string>
+			<key>label</key>
+			<string>步骤间隔(秒)</string>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>GhostAgent AI</string>
+</dict>
+</plist>

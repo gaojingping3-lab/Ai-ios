@@ -1,0 +1,9 @@
+Package: com.axs.ghostagent
+Name: GhostAgent
+Version: 0.1.0
+Architecture: iphoneos-arm64
+Description: Minimalist AI screen-agent tweak for jailbroken iOS (DeepSeek Vision + IOHID touch).
+Maintainer: GhostAgent
+Author: GhostAgent
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader
