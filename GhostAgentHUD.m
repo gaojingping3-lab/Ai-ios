@@ -40,6 +40,7 @@
 @property (nonatomic, assign) NSInteger currentStep;
 @property (nonatomic, copy) NSString *currentGoal;
 @property (nonatomic, strong) NSMutableArray<NSString *> *history;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *recordedMacro;
 @property (nonatomic, strong) dispatch_queue_t workerQueue;
 @end
 
@@ -59,6 +60,7 @@
     if (self) {
         _workerQueue = dispatch_queue_create("com.axs.ghostagent.worker", DISPATCH_QUEUE_SERIAL);
         _history = [NSMutableArray array];
+        _recordedMacro = [NSMutableArray array];
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(refreshVisibility)
                                                      name:GhostAgentPrefsChangedNotification
@@ -98,10 +100,9 @@
         vc.view.backgroundColor = [UIColor clearColor];
         win.rootViewController = vc;
 
-        // Floating pill button
         UIButton *pill = [UIButton buttonWithType:UIButtonTypeSystem];
         pill.frame = CGRectMake([UIScreen mainScreen].bounds.size.width - 66.0, 140.0, 54.0, 34.0);
-        pill.backgroundColor = [[UIColor colorWithRed:0.10 green:0.12 blue:0.16 alpha:0.88] colorWithAlphaComponent:0.88];
+        pill.backgroundColor = [UIColor colorWithRed:0.10 green:0.12 blue:0.16 alpha:0.88];
         pill.layer.cornerRadius = 17.0;
         pill.layer.borderWidth = 1.0;
         pill.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
@@ -114,23 +115,30 @@
         [pill addGestureRecognizer:pan];
         [vc.view addSubview:pill];
 
-        // Control panel
         CGFloat panelW = MIN([UIScreen mainScreen].bounds.size.width - 32.0, 320.0);
-        UIView *panel = [[UIView alloc] initWithFrame:CGRectMake(([UIScreen mainScreen].bounds.size.width - panelW) / 2.0, 110.0, panelW, 184.0)];
+        UIView *panel = [[UIView alloc] initWithFrame:CGRectMake(([UIScreen mainScreen].bounds.size.width - panelW) / 2.0, 110.0, panelW, 188.0)];
         panel.backgroundColor = [UIColor colorWithRed:0.09 green:0.10 blue:0.13 alpha:0.95];
         panel.layer.cornerRadius = 16.0;
         panel.layer.borderWidth = 1.0;
         panel.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
         panel.hidden = YES;
 
-        UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(14.0, 12.0, panelW - 70.0, 22.0)];
+        UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(14.0, 12.0, panelW - 115.0, 22.0)];
         title.text = @"GhostAgent AI";
         title.textColor = [UIColor whiteColor];
         title.font = [UIFont boldSystemFontOfSize:15.0];
         [panel addSubview:title];
 
+        UIButton *clearBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        clearBtn.frame = CGRectMake(panelW - 96.0, 8.0, 44.0, 28.0);
+        [clearBtn setTitle:@"清宏" forState:UIControlStateNormal];
+        [clearBtn setTitleColor:[UIColor colorWithRed:1.0 green:0.65 blue:0.35 alpha:1.0] forState:UIControlStateNormal];
+        clearBtn.titleLabel.font = [UIFont systemFontOfSize:13.0];
+        [clearBtn addTarget:self action:@selector(onClearMacros) forControlEvents:UIControlEventTouchUpInside];
+        [panel addSubview:clearBtn];
+
         UIButton *closeBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-        closeBtn.frame = CGRectMake(panelW - 50.0, 8.0, 40.0, 28.0);
+        closeBtn.frame = CGRectMake(panelW - 48.0, 8.0, 40.0, 28.0);
         [closeBtn setTitle:@"收起" forState:UIControlStateNormal];
         [closeBtn setTitleColor:[UIColor lightGrayColor] forState:UIControlStateNormal];
         closeBtn.titleLabel.font = [UIFont systemFontOfSize:13.0];
@@ -144,21 +152,21 @@
         field.layer.cornerRadius = 8.0;
         field.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10.0, 38.0)];
         field.leftViewMode = UITextFieldViewModeAlways;
-        field.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"输入指令，例如：打开设置"
+        field.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"输入指令（同指令自动秒放宏）"
                                                                       attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:1.0 alpha:0.45]}];
         field.returnKeyType = UIReturnKeyGo;
         field.delegate = self;
         [panel addSubview:field];
 
-        UILabel *status = [[UILabel alloc] initWithFrame:CGRectMake(14.0, 90.0, panelW - 28.0, 36.0)];
-        status.text = @"就绪（需在设置填写 DeepSeek API Key）";
+        UILabel *status = [[UILabel alloc] initWithFrame:CGRectMake(14.0, 90.0, panelW - 28.0, 38.0)];
+        status.text = @"极速多步 + 本地宏缓存已就绪";
         status.textColor = [UIColor colorWithWhite:0.85 alpha:1.0];
         status.font = [UIFont systemFontOfSize:12.0];
         status.numberOfLines = 2;
         [panel addSubview:status];
 
         UIButton *runBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-        runBtn.frame = CGRectMake(14.0, 134.0, panelW - 28.0, 38.0);
+        runBtn.frame = CGRectMake(14.0, 136.0, panelW - 28.0, 38.0);
         runBtn.backgroundColor = [UIColor colorWithRed:0.15 green:0.52 blue:0.96 alpha:1.0];
         runBtn.layer.cornerRadius = 10.0;
         [runBtn setTitle:@"开始执行" forState:UIControlStateNormal];
@@ -212,6 +220,11 @@
     }
 }
 
+- (void)onClearMacros {
+    [[GhostAgentConfig sharedConfig] clearMacroCache];
+    self.statusLabel.text = @"已清空本地宏缓存";
+}
+
 - (void)onClosePanel {
     [self.goalField resignFirstResponder];
     self.panelView.hidden = YES;
@@ -220,6 +233,21 @@
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
     [self onRunOrStop];
     return YES;
+}
+
+- (void)executeSingleAction:(GhostAgentAction *)action {
+    GhostAgentTouch *touch = [GhostAgentTouch sharedTouch];
+    if ([action.action isEqualToString:@"tap"]) {
+        [touch tapAtNormalizedX:action.x y:action.y];
+    } else if ([action.action isEqualToString:@"swipe"]) {
+        [touch swipeFromX:action.x y:action.y toX:action.x2 y:action.y2 duration:0.28];
+    } else if ([action.action isEqualToString:@"type"]) {
+        [touch typeText:action.text];
+    } else if ([action.action isEqualToString:@"home"]) {
+        [touch pressHome];
+    } else if ([action.action isEqualToString:@"wait"]) {
+        usleep(450000);
+    }
 }
 
 - (void)onRunOrStop {
@@ -238,13 +266,42 @@
     self.currentStep = 0;
     self.currentGoal = goal;
     [self.history removeAllObjects];
+    [self.recordedMacro removeAllObjects];
 
     [self.pillButton setTitle:@"停止" forState:UIControlStateNormal];
     self.pillButton.backgroundColor = [UIColor colorWithRed:0.86 green:0.18 blue:0.20 alpha:0.92];
     [self.runButton setTitle:@"停止执行" forState:UIControlStateNormal];
-    self.statusLabel.text = @"正在启动...";
 
-    [self scheduleNextStepAfter:0.4];
+    GhostAgentConfig *cfg = [GhostAgentConfig sharedConfig];
+    NSArray<NSDictionary *> *cached = [cfg macroCacheEnabled] ? [cfg cachedMacroForGoal:goal] : nil;
+    if (cached.count > 0) {
+        self.statusLabel.text = [NSString stringWithFormat:@"命中本地宏（%lu 步），秒速复放中...", (unsigned long)cached.count];
+        [self replayMacro:cached];
+        return;
+    }
+
+    self.statusLabel.text = @"正在启动...";
+    [self scheduleNextStepAfter:0.25];
+}
+
+- (void)replayMacro:(NSArray<NSDictionary *> *)macroDicts {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), self.workerQueue, ^{
+        NSUInteger total = macroDicts.count;
+        for (NSUInteger idx = 0; idx < total; idx++) {
+            if (!self.running) {
+                return;
+            }
+            GhostAgentAction *act = [GhostAgentAction actionFromDictionary:macroDicts[idx]];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self.statusLabel.text = [NSString stringWithFormat:@"宏复放 %lu/%lu: %@ (%@)",
+                                         (unsigned long)(idx + 1), (unsigned long)total,
+                                         act.action, act.reason.length > 0 ? act.reason : @"-"];
+            });
+            [self executeSingleAction:act];
+            usleep(350000);
+        }
+        [self stopWithStatus:[NSString stringWithFormat:@"本地宏复放完成（共 %lu 步）", (unsigned long)total]];
+    });
 }
 
 - (void)stopWithStatus:(NSString *)msg {
@@ -276,17 +333,20 @@
     self.currentStep += 1;
     NSInteger stepNo = self.currentStep;
 
-    // Briefly hide HUD while capturing screenshot so AI sees clean UI
+    BOOL fastMode = [cfg fastModeEnabled];
+    CGFloat maxSide = fastMode ? 560.0 : 800.0;
+    CGFloat quality = fastMode ? 0.45 : 0.65;
+
     dispatch_sync(dispatch_get_main_queue(), ^{
         self.window.hidden = YES;
     });
-    usleep(40000);
-    NSData *jpeg = [[GhostAgentTouch sharedTouch] captureScreenJPEGWithMaxSide:800.0 quality:0.65];
+    usleep(30000);
+    NSData *jpeg = [[GhostAgentTouch sharedTouch] captureScreenJPEGWithMaxSide:maxSide quality:quality];
     dispatch_sync(dispatch_get_main_queue(), ^{
         if ([[GhostAgentConfig sharedConfig] isEnabled]) {
             self.window.hidden = NO;
         }
-        self.statusLabel.text = [NSString stringWithFormat:@"步骤 %ld/%ld：思考中...", (long)stepNo, (long)maxSteps];
+        self.statusLabel.text = [NSString stringWithFormat:@"轮次 %ld/%ld：极速推理中...", (long)stepNo, (long)maxSteps];
     });
 
     if (!jpeg) {
@@ -295,44 +355,51 @@
     }
 
     NSArray<NSString *> *histSnapshot = [self.history copy];
-    [[GhostAgentClient sharedClient] requestNextActionForGoal:self.currentGoal
-                                                      history:histSnapshot
-                                               screenshotJPEG:jpeg
-                                                   completion:^(GhostAgentAction *action, NSError *error) {
+    [[GhostAgentClient sharedClient] requestNextActionsForGoal:self.currentGoal
+                                                       history:histSnapshot
+                                                screenshotJPEG:jpeg
+                                                    completion:^(NSArray<GhostAgentAction *> *actions, NSError *error) {
         dispatch_async(self.workerQueue, ^{
             if (!self.running) {
                 return;
             }
-            if (error || !action) {
+            if (error || actions.count == 0) {
                 [self stopWithStatus:[NSString stringWithFormat:@"出错：%@", error.localizedDescription ?: @"未知错误"]];
                 return;
             }
 
-            NSString *summary = [NSString stringWithFormat:@"#%ld %@ (%@)",
-                                 (long)stepNo, action.action, action.reason.length > 0 ? action.reason : @"-"];
-            [self.history addObject:summary];
-            if (self.history.count > 8) {
-                [self.history removeObjectAtIndex:0];
-            }
+            for (NSUInteger idx = 0; idx < actions.count; idx++) {
+                if (!self.running) {
+                    return;
+                }
+                GhostAgentAction *action = actions[idx];
+                NSString *summary = [NSString stringWithFormat:@"#%ld.%lu %@ (%@)",
+                                     (long)stepNo, (unsigned long)(idx + 1),
+                                     action.action, action.reason.length > 0 ? action.reason : @"-"];
+                [self.history addObject:summary];
+                if (self.history.count > 10) {
+                    [self.history removeObjectAtIndex:0];
+                }
 
-            dispatch_async(dispatch_get_main_queue(), ^{
-                self.statusLabel.text = summary;
-            });
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    self.statusLabel.text = summary;
+                });
 
-            if ([action.action isEqualToString:@"done"]) {
-                [self stopWithStatus:[NSString stringWithFormat:@"完成：%@", action.reason.length > 0 ? action.reason : @"任务结束"]];
-                return;
-            }
+                if ([action.action isEqualToString:@"done"]) {
+                    if ([cfg macroCacheEnabled] && self.recordedMacro.count > 0) {
+                        [cfg saveMacro:self.recordedMacro forGoal:self.currentGoal];
+                    }
+                    [self stopWithStatus:[NSString stringWithFormat:@"完成：%@（已缓存为本地宏）",
+                                          action.reason.length > 0 ? action.reason : @"任务结束"]];
+                    return;
+                }
 
-            GhostAgentTouch *touch = [GhostAgentTouch sharedTouch];
-            if ([action.action isEqualToString:@"tap"]) {
-                [touch tapAtNormalizedX:action.x y:action.y];
-            } else if ([action.action isEqualToString:@"swipe"]) {
-                [touch swipeFromX:action.x y:action.y toX:action.x2 y:action.y2 duration:0.35];
-            } else if ([action.action isEqualToString:@"type"]) {
-                [touch typeText:action.text];
-            } else if ([action.action isEqualToString:@"home"]) {
-                [touch pressHome];
+                [self.recordedMacro addObject:[action toDictionary]];
+                [self executeSingleAction:action];
+
+                if (idx + 1 < actions.count) {
+                    usleep(280000);
+                }
             }
 
             [self scheduleNextStepAfter:[[GhostAgentConfig sharedConfig] stepDelay]];

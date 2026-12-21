@@ -8,7 +8,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>基础开关</string>
+			<string>基础与提速</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -21,6 +21,30 @@
 			<string>enabled</string>
 			<key>label</key>
 			<string>启用 AI 悬浮球</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.axs.ghostagent</string>
+			<key>key</key>
+			<string>fastMode</string>
+			<key>label</key>
+			<string>极速模式（关思考+压缩图）</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.axs.ghostagent</string>
+			<key>key</key>
+			<string>useMacroCache</string>
+			<key>label</key>
+			<string>本地宏缓存秒放</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -96,7 +120,7 @@
 			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>default</key>
-			<string>1.2</string>
+			<string>0.5</string>
 			<key>defaults</key>
 			<string>com.axs.ghostagent</string>
 			<key>isNumeric</key>

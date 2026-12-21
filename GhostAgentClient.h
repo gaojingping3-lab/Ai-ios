@@ -10,16 +10,19 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) double y2;
 @property (nonatomic, copy) NSString *text;
 @property (nonatomic, copy) NSString *reason;
+
++ (instancetype)actionFromDictionary:(NSDictionary *)dict;
+- (NSDictionary *)toDictionary;
 @end
 
 @interface GhostAgentClient : NSObject
 
 + (instancetype)sharedClient;
 
-- (void)requestNextActionForGoal:(NSString *)goal
-                         history:(NSArray<NSString *> *)history
-                  screenshotJPEG:(NSData *)jpegData
-                      completion:(void (^)(GhostAgentAction * _Nullable action, NSError * _Nullable error))completion;
+- (void)requestNextActionsForGoal:(NSString *)goal
+                          history:(NSArray<NSString *> *)history
+                   screenshotJPEG:(NSData *)jpegData
+                       completion:(void (^)(NSArray<GhostAgentAction *> * _Nullable actions, NSError * _Nullable error))completion;
 
 @end
 

@@ -2,6 +2,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 
 NSString *const GhostAgentPrefsPath = @"/var/mobile/Library/Preferences/com.axs.ghostagent.plist";
+NSString *const GhostAgentMacrosPath = @"/var/mobile/Library/Preferences/com.axs.ghostagent.macros.plist";
 NSString *const GhostAgentPrefsDomain = @"com.axs.ghostagent";
 NSString *const GhostAgentPrefsChangedNotification = @"com.axs.ghostagent.prefs-changed";
 
@@ -68,6 +69,16 @@ static void GhostAgentPrefsDarwinCallback(CFNotificationCenterRef center,
     return v ? [v boolValue] : YES;
 }
 
+- (BOOL)fastModeEnabled {
+    id v = [self valueForKey:@"fastMode"];
+    return v ? [v boolValue] : YES;
+}
+
+- (BOOL)macroCacheEnabled {
+    id v = [self valueForKey:@"useMacroCache"];
+    return v ? [v boolValue] : YES;
+}
+
 - (NSString *)apiBaseURL {
     id v = [self valueForKey:@"apiBaseURL"];
     NSString *s = [v isKindOfClass:[NSString class]] ? [v stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : @"";
@@ -101,10 +112,49 @@ static void GhostAgentPrefsDarwinCallback(CFNotificationCenterRef center,
 
 - (NSTimeInterval)stepDelay {
     id v = [self valueForKey:@"stepDelay"];
-    double d = v ? [v doubleValue] : 1.2;
-    if (d < 0.3) d = 0.3;
+    double d = v ? [v doubleValue] : 0.5;
+    if (d < 0.2) d = 0.2;
     if (d > 10.0) d = 10.0;
     return d;
+}
+
+#pragma mark - Local macro cache
+
+- (NSString *)normalizedGoalKey:(NSString *)goal {
+    return [goal stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+- (nullable NSArray<NSDictionary *> *)cachedMacroForGoal:(NSString *)goal {
+    NSString *key = [self normalizedGoalKey:goal];
+    if (key.length == 0) {
+        return nil;
+    }
+    @synchronized (self) {
+        NSDictionary *macros = [NSDictionary dictionaryWithContentsOfFile:GhostAgentMacrosPath];
+        id list = [macros isKindOfClass:[NSDictionary class]] ? macros[key] : nil;
+        if ([list isKindOfClass:[NSArray class]] && [(NSArray *)list count] > 0) {
+            return (NSArray<NSDictionary *> *)list;
+        }
+        return nil;
+    }
+}
+
+- (void)saveMacro:(NSArray<NSDictionary *> *)actions forGoal:(NSString *)goal {
+    NSString *key = [self normalizedGoalKey:goal];
+    if (key.length == 0 || actions.count == 0) {
+        return;
+    }
+    @synchronized (self) {
+        NSMutableDictionary *macros = [[NSDictionary dictionaryWithContentsOfFile:GhostAgentMacrosPath] mutableCopy] ?: [NSMutableDictionary dictionary];
+        macros[key] = [actions copy];
+        [macros writeToFile:GhostAgentMacrosPath atomically:YES];
+    }
+}
+
+- (void)clearMacroCache {
+    @synchronized (self) {
+        [[NSFileManager defaultManager] removeItemAtPath:GhostAgentMacrosPath error:nil];
+    }
 }
 
 @end
