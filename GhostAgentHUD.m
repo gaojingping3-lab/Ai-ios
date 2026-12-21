@@ -2,6 +2,13 @@
 #import "GhostAgentClient.h"
 #import "GhostAgentConfig.h"
 #import "GhostAgentTouch.h"
+#import <CoreFoundation/CoreFoundation.h>
+#import <dlfcn.h>
+
+typedef CFTypeRef GhostCFUserNotificationRef;
+typedef GhostCFUserNotificationRef (*CFUNCreateFn)(CFAllocatorRef, CFTimeInterval, CFOptionFlags, SInt32 *, CFDictionaryRef);
+typedef SInt32 (*CFUNReceiveFn)(GhostCFUserNotificationRef, CFTimeInterval, CFOptionFlags *);
+typedef CFTypeRef (*CFUNGetRespValFn)(GhostCFUserNotificationRef, CFStringRef, CFIndex);
 
 @interface GhostAgentPassThroughWindow : UIWindow
 @property (nonatomic, weak) UIView *interactivePill;
@@ -9,6 +16,10 @@
 @end
 
 @implementation GhostAgentPassThroughWindow
+
+- (BOOL)canBecomeKeyWindow {
+    return YES;
+}
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     if (self.interactivePanel && !self.interactivePanel.hidden) {
@@ -28,15 +39,16 @@
 
 @end
 
-@interface GhostAgentHUD () <UITextFieldDelegate>
+@interface GhostAgentHUD ()
 @property (nonatomic, strong) GhostAgentPassThroughWindow *window;
 @property (nonatomic, strong) UIButton *pillButton;
 @property (nonatomic, strong) UIView *panelView;
-@property (nonatomic, strong) UITextField *goalField;
+@property (nonatomic, strong) UIButton *goalInputButton;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIButton *runButton;
 
 @property (nonatomic, assign) BOOL running;
+@property (nonatomic, assign) BOOL promptShowing;
 @property (nonatomic, assign) NSInteger currentStep;
 @property (nonatomic, copy) NSString *currentGoal;
 @property (nonatomic, strong) NSMutableArray<NSString *> *history;
@@ -61,6 +73,7 @@
         _workerQueue = dispatch_queue_create("com.axs.ghostagent.worker", DISPATCH_QUEUE_SERIAL);
         _history = [NSMutableArray array];
         _recordedMacro = [NSMutableArray array];
+        _currentGoal = @"";
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(refreshVisibility)
                                                      name:GhostAgentPrefsChangedNotification
@@ -95,7 +108,7 @@
             ? [[GhostAgentPassThroughWindow alloc] initWithWindowScene:scene]
             : [[GhostAgentPassThroughWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
         win.backgroundColor = [UIColor clearColor];
-        win.windowLevel = UIWindowLevelAlert + 50.0;
+        win.windowLevel = UIWindowLevelAlert - 1.0;
         UIViewController *vc = [[UIViewController alloc] init];
         vc.view.backgroundColor = [UIColor clearColor];
         win.rootViewController = vc;
@@ -145,18 +158,29 @@
         [closeBtn addTarget:self action:@selector(onClosePanel) forControlEvents:UIControlEventTouchUpInside];
         [panel addSubview:closeBtn];
 
-        UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(14.0, 44.0, panelW - 28.0, 38.0)];
-        field.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
-        field.textColor = [UIColor whiteColor];
-        field.font = [UIFont systemFontOfSize:14.0];
-        field.layer.cornerRadius = 8.0;
-        field.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10.0, 38.0)];
-        field.leftViewMode = UITextFieldViewModeAlways;
-        field.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"输入指令（同指令自动秒放宏）"
-                                                                      attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:1.0 alpha:0.45]}];
-        field.returnKeyType = UIReturnKeyGo;
-        field.delegate = self;
-        [panel addSubview:field];
+        // Tapping this box invokes iOS native SpringBoard CFUserNotification dialog (guaranteed system keyboard!)
+        UIButton *inputBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        inputBtn.frame = CGRectMake(14.0, 44.0, panelW - 84.0, 38.0);
+        inputBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
+        inputBtn.layer.cornerRadius = 8.0;
+        inputBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        inputBtn.titleEdgeInsets = UIEdgeInsetsMake(0, 10.0, 0, 10.0);
+        inputBtn.titleLabel.font = [UIFont systemFontOfSize:14.0];
+        inputBtn.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        [inputBtn setTitle:@"点此输入指令..." forState:UIControlStateNormal];
+        [inputBtn setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.55] forState:UIControlStateNormal];
+        [inputBtn addTarget:self action:@selector(onInputBoxTapped) forControlEvents:UIControlEventTouchUpInside];
+        [panel addSubview:inputBtn];
+
+        UIButton *pasteBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        pasteBtn.frame = CGRectMake(panelW - 64.0, 44.0, 50.0, 38.0);
+        pasteBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
+        pasteBtn.layer.cornerRadius = 8.0;
+        [pasteBtn setTitle:@"粘贴" forState:UIControlStateNormal];
+        [pasteBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        pasteBtn.titleLabel.font = [UIFont systemFontOfSize:13.0];
+        [pasteBtn addTarget:self action:@selector(onPasteGoal) forControlEvents:UIControlEventTouchUpInside];
+        [panel addSubview:pasteBtn];
 
         UILabel *status = [[UILabel alloc] initWithFrame:CGRectMake(14.0, 90.0, panelW - 28.0, 38.0)];
         status.text = @"极速多步 + 本地宏缓存已就绪";
@@ -182,12 +206,23 @@
         self.window = win;
         self.pillButton = pill;
         self.panelView = panel;
-        self.goalField = field;
+        self.goalInputButton = inputBtn;
         self.statusLabel = status;
         self.runButton = runBtn;
 
         [self refreshVisibility];
     });
+}
+
+- (void)updateGoalDisplay:(NSString *)goal {
+    self.currentGoal = goal ?: @"";
+    if (self.currentGoal.length > 0) {
+        [self.goalInputButton setTitle:self.currentGoal forState:UIControlStateNormal];
+        [self.goalInputButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    } else {
+        [self.goalInputButton setTitle:@"点此输入指令..." forState:UIControlStateNormal];
+        [self.goalInputButton setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.55] forState:UIControlStateNormal];
+    }
 }
 
 - (void)refreshVisibility {
@@ -215,9 +250,6 @@
         return;
     }
     self.panelView.hidden = !self.panelView.hidden;
-    if (!self.panelView.hidden) {
-        [self.window makeKeyAndVisible];
-    }
 }
 
 - (void)onClearMacros {
@@ -226,13 +258,91 @@
 }
 
 - (void)onClosePanel {
-    [self.goalField resignFirstResponder];
     self.panelView.hidden = YES;
 }
 
-- (BOOL)textFieldShouldReturn:(UITextField *)textField {
-    [self onRunOrStop];
-    return YES;
+- (void)onPasteGoal {
+    NSString *clip = [UIPasteboard generalPasteboard].string;
+    NSString *trimmed = [clip stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length > 0) {
+        [self updateGoalDisplay:trimmed];
+        self.statusLabel.text = @"已粘贴剪贴板指令，点「开始执行」即可";
+    } else {
+        self.statusLabel.text = @"剪贴板为空";
+    }
+}
+
+- (void)onInputBoxTapped {
+    if (self.promptShowing) {
+        return;
+    }
+    self.promptShowing = YES;
+    self.panelView.hidden = YES;
+
+    NSString *existing = self.currentGoal ?: @"";
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        CFUNCreateFn createFn = (CFUNCreateFn)dlsym(RTLD_DEFAULT, "CFUserNotificationCreate");
+        CFUNReceiveFn receiveFn = (CFUNReceiveFn)dlsym(RTLD_DEFAULT, "CFUserNotificationReceiveResponse");
+        CFUNGetRespValFn getValFn = (CFUNGetRespValFn)dlsym(RTLD_DEFAULT, "CFUserNotificationGetResponseValue");
+
+        if (!createFn || !receiveFn || !getValFn) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self.promptShowing = NO;
+                self.panelView.hidden = NO;
+                self.statusLabel.text = @"系统输入框不可用，请使用右侧「粘贴」按钮";
+            });
+            return;
+        }
+
+        NSDictionary *dict = @{
+            @"AlertHeader": @"GhostAgent AI",
+            @"AlertMessage": @"输入要执行的中文指令：",
+            @"DefaultButtonTitle": @"开始执行",
+            @"AlternateButtonTitle": @"取消",
+            @"TextFieldTitles": @[@"例如：打开设置关闭蓝牙"],
+            @"TextFieldValues": @[existing]
+        };
+
+        SInt32 err = 0;
+        GhostCFUserNotificationRef notif = createFn(kCFAllocatorDefault, 0, 0, &err, (__bridge CFDictionaryRef)dict);
+        if (!notif || err != 0) {
+            if (notif) CFRelease(notif);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self.promptShowing = NO;
+                self.panelView.hidden = NO;
+                self.statusLabel.text = @"弹窗创建失败，请使用「粘贴」按钮";
+            });
+            return;
+        }
+
+        CFOptionFlags flags = 0;
+        receiveFn(notif, 0, &flags);
+        CFOptionFlags button = flags & 0x3;
+        NSString *entered = nil;
+        if (button == 0) {
+            CFTypeRef val = getValFn(notif, CFSTR("TextFieldValues"), 0);
+            if (val && CFGetTypeID(val) == CFStringGetTypeID()) {
+                entered = [(__bridge NSString *)val copy];
+            }
+        }
+        CFRelease(notif);
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.promptShowing = NO;
+            if (button == 0) {
+                NSString *trimmed = [entered stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                if (trimmed.length > 0) {
+                    [self updateGoalDisplay:trimmed];
+                    [self startGoalExecution:trimmed];
+                } else {
+                    self.panelView.hidden = NO;
+                    self.statusLabel.text = @"未输入指令";
+                }
+            } else {
+                self.panelView.hidden = NO;
+            }
+        });
+    });
 }
 
 - (void)executeSingleAction:(GhostAgentAction *)action {
@@ -255,12 +365,15 @@
         [self stopWithStatus:@"已手动停止"];
         return;
     }
-    NSString *goal = [self.goalField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *goal = [self.currentGoal stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (goal.length == 0) {
-        self.statusLabel.text = @"请先输入要执行的指令";
+        [self onInputBoxTapped];
         return;
     }
-    [self.goalField resignFirstResponder];
+    [self startGoalExecution:goal];
+}
+
+- (void)startGoalExecution:(NSString *)goal {
     self.panelView.hidden = YES;
     self.running = YES;
     self.currentStep = 0;
