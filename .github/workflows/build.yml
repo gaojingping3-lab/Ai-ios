@@ -12,6 +12,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install ldid
+        run: brew install ldid
+
       - name: Install Theos and iOS SDK
         run: |
           git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
